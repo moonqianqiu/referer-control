@@ -10,7 +10,19 @@
 3.0 是对 Referer Control 2.0.0 的一次重写：去掉框架打包产物，代码改为可以直接读完的原生实现，
 权限从 8 项减到 4 项，并修正了 2.0.0 中全站清空 `document.referrer` 的行为。
 
-![设置页 · 浅色](docs/options-light.png)
+## 界面
+
+| 设置页 · 浅色 | 设置页 · 深色 |
+| --- | --- |
+| ![设置页浅色](docs/options-light.png) | ![设置页深色](docs/options-dark.png) |
+
+| 弹窗 · 浅色 | 弹窗 · 深色 |
+| --- | --- |
+| ![弹窗浅色](docs/popup-light.png) | ![弹窗深色](docs/popup-dark.png) |
+
+规则编辑对话框（深色）：
+
+![规则编辑对话框](docs/editor-dark.png)
 
 ## 功能
 
