@@ -7,7 +7,13 @@
  * 保存后由后台脚本监听 storage 变化，自动重建请求头规则。
  */
 
-import { hostFromPattern, normalizePattern, urlFilterToRegExp } from '../shared/match.js';
+import {
+  conflictMap,
+  hostFromPattern,
+  normalizePattern,
+  samePriorityConflicts,
+  urlFilterToRegExp,
+} from '../shared/match.js';
 import { DEFAULT_SETTINGS, MODE_CLASS, MODE_LABEL, applyTheme as baseTheme, el, icon } from './ui-kit.js';
 
 /* ---------------------------------------------------------------- 小工具 */
@@ -18,6 +24,8 @@ const $ = (sel) => document.querySelector(sel);
 
 let state = { rules: [], settings: { ...DEFAULT_SETTINGS } };
 let query = { text: '', filter: 'all', sort: 'priority' };
+// 每次渲染时算一遍：id → 与它同优先级且可能重叠的其他规则
+let conflicts = new Map();
 
 async function load() {
   const stored = await chrome.storage.sync.get(['rules', 'settings']);
@@ -146,6 +154,8 @@ function renderRule(rule) {
     el('span', { class: 'track' }),
   ]);
 
+  const conflictWith = conflicts.get(rule.id) || [];
+
   return el('div', { class: 'rule', dataset: { enabled: String(Boolean(rule.enabled)) } }, [
     toggle,
     el('div', { class: 'rule-body' }, [
@@ -153,6 +163,13 @@ function renderRule(rule) {
         el('span', { class: 'pattern', text: rule.pattern }),
         tag,
         rule.enabled ? null : el('span', { class: 'tag tag-off', text: '已禁用' }),
+        conflictWith.length
+          ? el('span', {
+              class: 'tag tag-conflict',
+              text: '优先级冲突',
+              title: `与 ${conflictWith.join('、')} 优先级相同且可能命中同一请求`,
+            })
+          : null,
       ]),
       meta,
     ]),
@@ -211,6 +228,7 @@ function renderList() {
 
 function render() {
   applyTheme();
+  conflicts = conflictMap(state.rules);
   renderStats();
   renderList();
 }
@@ -218,6 +236,37 @@ function render() {
 /* ---------------------------------------------------------------- 编辑 */
 
 const editor = $('#editor');
+
+/** 已经提示过冲突、等待用户再点一次「仍然保存」 */
+let pendingConflict = false;
+
+function resetConflictHint() {
+  pendingConflict = false;
+  const box = $('#conflict-warn');
+  box.hidden = true;
+  box.replaceChildren();
+  $('#btn-save').textContent = '保存';
+}
+
+function showConflictHint(list) {
+  pendingConflict = true;
+  const box = $('#conflict-warn');
+  const patterns = [el('span', { text: '冲突规则：' })];
+  list.forEach((r, i) => {
+    if (i) patterns.push(el('span', { text: '、' }));
+    patterns.push(el('code', { text: r.pattern }));
+  });
+  box.replaceChildren(
+    el('strong', { text: `有 ${list.length} 条规则与本条冲突。` }),
+    el('span', {
+      text: ' 它们优先级相同，又可能命中同一个请求；优先级相同时浏览器不保证哪条生效，建议把其中一条的优先级改成别的数值。',
+    }),
+    el('div', {}, patterns),
+  );
+  box.hidden = false;
+  $('#btn-save').textContent = '仍然保存';
+  box.scrollIntoView({ block: 'nearest' });
+}
 
 function openEditor(ruleId) {
   const rule = state.rules.find((r) => r.id === ruleId);
@@ -229,6 +278,7 @@ function openEditor(ruleId) {
   $('#f-note').value = rule ? rule.note || '' : '';
   $('#f-enabled').checked = rule ? Boolean(rule.enabled) : true;
   editor.dataset.editingId = rule ? rule.id : '';
+  resetConflictHint();
   syncRefererField();
   editor.showModal();
   $('#f-pattern').focus();
@@ -282,6 +332,15 @@ async function saveEditor(event) {
     updatedAt: Date.now(),
   };
 
+  // 同优先级冲突：第一次只提示，再点一次「仍然保存」才落库
+  if (!pendingConflict && draft.enabled) {
+    const overlap = samePriorityConflicts(state.rules, { ...draft, id: editingId || '__new__' });
+    if (overlap.length) {
+      showConflictHint(overlap);
+      return;
+    }
+  }
+
   let rules;
   if (editingId) {
     rules = state.rules.map((r) => (r.id === editingId ? { ...r, ...draft } : r));
@@ -292,6 +351,7 @@ async function saveEditor(event) {
   try {
     await persist({ rules });
     editor.close();
+    resetConflictHint();
     render();
     toast(editingId ? '规则已更新' : '规则已添加');
   } catch (err) {
@@ -369,7 +429,11 @@ async function importRules(file) {
 
     await persist({ rules: merged });
     render();
-    toast(`已导入 ${added.length} 条规则${added.length < cleaned.length ? `，跳过 ${cleaned.length - added.length} 条重复` : ''}`);
+    const conflicted = conflictMap(merged).size;
+    toast(
+      `已导入 ${added.length} 条规则${added.length < cleaned.length ? `，跳过 ${cleaned.length - added.length} 条重复` : ''}` +
+        (conflicted ? `，其中 ${conflicted} 条存在优先级冲突` : ''),
+    );
   } catch (err) {
     console.error(err);
     toast('导入失败，请确认是导出的 JSON 文件', 'error');
@@ -381,6 +445,7 @@ async function importRules(file) {
 $('#btn-add').addEventListener('click', () => openEditor());
 $('#btn-cancel').addEventListener('click', () => editor.close());
 $('#editor-form').addEventListener('submit', saveEditor);
+$('#editor-form').addEventListener('input', resetConflictHint);
 $('#f-mode').addEventListener('change', syncRefererField);
 
 $('#search').addEventListener('input', (e) => {
