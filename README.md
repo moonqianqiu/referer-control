@@ -154,9 +154,7 @@ for f in background.js shared/match.js content/*.js ui/*.js; do node --check "$f
 
 ## 致谢与声明
 
-本项目与同名 Chrome 扩展 **Referer Control**（作者 a.mashkovtcev）无隶属或背书关系，
-沿用了「按域名控制 Referer」的产品思路与名称，代码为全新实现。
-若涉及名称或商标权益，以原作者为准。
+本项目与同名 Chrome 扩展 **Referer Control**（作者 a.mashkovtcev），沿用了「按域名控制 Referer」的产品思路与名称，代码为全新实现，无隶属或背书关系，
 
 ## License
 
