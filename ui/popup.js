@@ -60,8 +60,15 @@ function renderRule(rule) {
   // 总开关
   $('#global-enabled').addEventListener('change', async (event) => {
     const next = { ...settings, enabled: event.target.checked };
-    await chrome.storage.sync.set({ settings: next });
-    window.close();
+    try {
+      await chrome.storage.sync.set({ settings: next });
+      window.close();
+    } catch (err) {
+      // 同步存储写满时会失败，别让开关停在错误状态
+      console.error(err);
+      event.target.checked = !event.target.checked;
+      $('#site-desc').textContent = '保存失败：同步存储可能已满，请在设置页清理规则。';
+    }
   });
 
   // 为当前站点添加规则
