@@ -7,8 +7,8 @@
 ![Permissions](https://img.shields.io/badge/permissions-4-6f9df0)
 ![License](https://img.shields.io/badge/license-MPL--2.0-blue)
 
-3.0 是对 Referer Control 2.0.0 的一次重写：去掉框架打包产物，代码改为可以直接读完的原生实现，
-权限从 8 项减到 4 项，并修正了 2.0.0 中全站清空 `document.referrer` 的行为。
+按域名控制请求携带的 `Referer`。规则命中时改写 HTTP 请求头，需要时同时接管页面内的
+`document.referrer`；没有配置规则的站点完全不受影响。
 
 ## 界面
 
@@ -114,26 +114,6 @@
 `chrome.storage.sync`（本地 + 浏览器账号同步），卸载即消失。代码里没有 `fetch` / `XMLHttpRequest` /
 `WebSocket` / `sendBeacon`，也没有 `eval` 或远程脚本，可以直接搜索验证。
 
-## 与 2.0.0 的差异
-
-**保留**：按域名规则、三种模式、优先级、右键菜单、角标、导入导出、隐身支持、中英双语。
-
-**移除**：
-
-- `webRequest` 权限与「请求计数」功能——需要监听全部网络请求，收益极低；
-- `tabs` 权限——角标用 host 权限即可读取标签页 URL；
-- 未使用的 `activeTab`；
-- React + Radix + 若干 UI 库的打包产物（压缩前约 380 KB 的 JS），改为原生实现。
-
-**修正**：
-
-- 2.0.0 会在**所有网站**把 `document.referrer` 变成空字符串，不管有没有配置规则，
-  会破坏支付回跳、SSO 单点登录，还会成为一个可被探测的指纹特征。3.0 只在配置过规则的域名上生效，
-  其余站点完全不受影响。
-- 2.0.0 的「隐身模式下应用」逐条开关在 MV3 内容脚本里恒为 `false`（`chrome.extension` 已不存在），
-  规则实际上照样生效。3.0 去掉这个误导性开关，改由 Chrome 的「在隐身模式下启用」统一控制。
-- 2.0.0 每条网络请求都要读两次 `storage` 并查一次 `tabs`，会拖慢浏览；3.0 不再监听请求。
-
 ## 已知限制
 
 - `document.referrer` 是 JS 层面的值，必须注入脚本才能改。极少数在脚本执行前就读取它的页面，可能先读到原值。
@@ -174,9 +154,9 @@ for f in background.js shared/match.js content/*.js ui/*.js; do node --check "$f
 
 ## 致谢与声明
 
-本项目是对 Chrome 扩展 **Referer Control**（作者 a.mashkovtcev，2.0.0 版）的独立重写，
-沿用了「按域名控制 Referer」的产品思路与名称，代码为全新实现，与原扩展作者无隶属或背书关系。
-原扩展若涉及商标或名称权益，以原作者为准。
+本项目与同名 Chrome 扩展 **Referer Control**（作者 a.mashkovtcev）无隶属或背书关系，
+沿用了「按域名控制 Referer」的产品思路与名称，代码为全新实现。
+若涉及名称或商标权益，以原作者为准。
 
 ## License
 
@@ -186,12 +166,12 @@ for f in background.js shared/match.js content/*.js ui/*.js; do node --check "$f
 
 ## English
 
-Referer Control 3.0 is a Manifest V3 reimplementation of the "Referer Control" extension: control the
-`Referer` header per domain with three modes (set a value / remove it / only for third-party requests),
-priorities 1–10, a context-menu shortcut, a badge with the matched rule count, and JSON import/export.
+Referer Control is a Manifest V3 Chrome extension: control the `Referer` header per domain with three
+modes (set a value / remove it / only for third-party requests), priorities 1–10, a context-menu shortcut,
+a badge with the matched rule count, and JSON import/export. Sites without rules are left untouched.
 
 It is written in plain JavaScript with no build step and requests only four permissions (`storage`,
 `declarativeNetRequestWithHostAccess`, `contextMenus`, `scripting`). It makes no network requests and
-reads no page content. Unlike 2.0.0, it never blanks `document.referrer` on sites you have not configured.
+reads no page content.
 
 Load it via `chrome://extensions` → Developer mode → Load unpacked.
