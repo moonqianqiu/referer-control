@@ -28,6 +28,9 @@ const DEFAULT_SETTINGS = {
 
 const CONTENT_SCRIPT_IDS = ['rc-referrer-main', 'rc-referrer-bridge'];
 
+// 上一次同步时的状态指纹，存在 storage.session（浏览器重启即清空）
+const SYNC_HASH_KEY = 'syncHash';
+
 /* ---------------------------------------------------------------- 读写状态 */
 
 /** 读出 { rules, settings }，并补齐默认值 */
@@ -37,6 +40,23 @@ async function loadState() {
     rules: Array.isArray(stored.rules) ? stored.rules : [],
     settings: { ...DEFAULT_SETTINGS, ...(stored.settings || {}) },
   };
+}
+
+/** 内存缓存：标签页切换时只查角标，不必每次读 storage */
+let stateCache = null;
+
+async function getState() {
+  if (!stateCache) stateCache = await loadState();
+  return stateCache;
+}
+
+/** 状态指纹：规则与设置没变时跳过整轮重建 */
+function fingerprint({ rules, settings }) {
+  return JSON.stringify({
+    e: settings.enabled,
+    w: settings.rewriteDocumentReferrer,
+    r: rules.map((r) => [r.id, r.enabled ? 1 : 0, r.pattern, r.mode || 'set', r.referer || '', r.priority || 5]),
+  });
 }
 
 /* ---------------------------------------------------------------- 网络层规则 */
@@ -50,14 +70,16 @@ function toDnrRule(rule, id) {
   // 请求头里不能有换行等控制字符，否则 Chrome 会拒绝整批规则
   const value = String(rule.referer || '').replace(/[\r\n\t]/g, '').trim();
 
-  // set / thirdParty 必须有值，否则等同于 remove
-  const effectiveMode = mode !== 'remove' && !value ? 'remove' : mode;
+  // 「设置为指定值」但没填值：按移除处理；
+  // 「仅第三方」没填值：仍然只作用于第三方请求，只是不带 Referer
+  const effectiveMode = mode === 'set' && !value ? 'remove' : mode;
 
   const condition = { urlFilter: pattern, resourceTypes: RESOURCE_TYPES };
   if (effectiveMode === 'thirdParty') condition.domainType = 'thirdParty';
 
+  // 只要没有值（或本来就是移除），就是移除；否则设为指定值
   const requestHeaders =
-    effectiveMode === 'remove'
+    effectiveMode === 'remove' || !value
       ? [{ header: 'Referer', operation: 'remove' }]
       : [{ header: 'Referer', operation: 'set', value }];
 
@@ -140,23 +162,27 @@ function buildReferrerIndex({ rules, settings }) {
 
 /**
  * 打开/关闭页面内改写脚本的注入。
- * 没有任何可生效的域名时保持不注入——不配置规则就等于没装这个扩展。
+ * 只注册到「配过规则的域名」，没配规则的站点根本不会加载这两个脚本，
+ * 不配置规则就等于没装这个扩展。
  */
 async function syncContentScripts({ settings }, index) {
-  const wanted = Boolean(
-    settings.enabled && settings.rewriteDocumentReferrer && Object.keys(index).length > 0,
-  );
+  const hosts = Object.keys(index).filter((h) => h && !h.includes('['));
+  const wanted = Boolean(settings.enabled && settings.rewriteDocumentReferrer && hosts.length > 0);
+
+  // 每个域名同时覆盖自身与子域
+  const matches = hosts.flatMap((h) => [`*://${h}/*`, `*://*.${h}/*`]);
+  const signature = matches.join('|');
 
   const registered = await chrome.scripting.getRegisteredContentScripts();
-  const registeredIds = registered
-    .map((s) => s.id)
-    .filter((id) => CONTENT_SCRIPT_IDS.includes(id));
+  const mine = registered.filter((s) => CONTENT_SCRIPT_IDS.includes(s.id));
 
-  if (wanted && registeredIds.length === CONTENT_SCRIPT_IDS.length) {
-    return; // 已经注册好，避免每次唤醒都重复装卸
-  }
-  if (registeredIds.length) {
-    await chrome.scripting.unregisterContentScripts({ ids: registeredIds });
+  const upToDate =
+    mine.length === CONTENT_SCRIPT_IDS.length &&
+    mine.every((s) => (s.matches || []).join('|') === signature);
+
+  if (wanted && upToDate) return; // 配置没变，别重复装卸
+  if (mine.length) {
+    await chrome.scripting.unregisterContentScripts({ ids: mine.map((s) => s.id) });
   }
   if (!wanted) return;
 
@@ -164,7 +190,7 @@ async function syncContentScripts({ settings }, index) {
     {
       id: 'rc-referrer-main',
       js: ['content/referrer-main.js'],
-      matches: ['<all_urls>'],
+      matches,
       allFrames: true,
       runAt: 'document_start',
       world: 'MAIN', // 必须进页面主环境才能改 document.referrer
@@ -173,7 +199,7 @@ async function syncContentScripts({ settings }, index) {
     {
       id: 'rc-referrer-bridge',
       js: ['content/referrer-bridge.js'],
-      matches: ['<all_urls>'],
+      matches,
       allFrames: true,
       runAt: 'document_start',
       world: 'ISOLATED', // 隔离环境里才有 chrome.storage
@@ -207,13 +233,13 @@ function countMatches(url, rules) {
 }
 
 async function updateBadgeForTab(tabId, url) {
-  const { rules, settings } = await loadState();
+  const { rules, settings } = await getState();
   const count = settings.enabled ? countMatches(url, rules) : 0;
   setBadge(tabId, count ? String(count) : '');
 }
 
 async function refreshAllBadges() {
-  const { rules, settings } = await loadState();
+  const { rules, settings } = await getState();
   const tabs = await chrome.tabs.query({});
   for (const tab of tabs) {
     const count = settings.enabled ? countMatches(tab.url, rules) : 0;
@@ -246,9 +272,20 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
 /* ---------------------------------------------------------------- 事件 */
 
-/** 一次性把三件事全对齐：注入索引、网络规则、注入脚本、角标 */
-async function syncAll() {
+/**
+ * 一次性把几件事全对齐：注入索引、网络规则、注入脚本、角标。
+ * 规则与设置都没变时直接跳过——动态规则和注入脚本本来就已经在浏览器里了。
+ */
+async function syncAll(force = false) {
   const state = await loadState();
+  stateCache = state;
+
+  const hash = fingerprint(state);
+  if (!force) {
+    const { [SYNC_HASH_KEY]: lastHash } = await chrome.storage.session.get(SYNC_HASH_KEY);
+    if (lastHash === hash) return;
+  }
+
   const index = buildReferrerIndex(state);
 
   // 先写索引，页面脚本才读得到
@@ -257,6 +294,8 @@ async function syncAll() {
   await syncNetworkRules(state);
   await syncContentScripts(state, index);
   await refreshAllBadges();
+
+  await chrome.storage.session.set({ [SYNC_HASH_KEY]: hash });
 }
 
 /**
@@ -264,16 +303,18 @@ async function syncAll() {
  * 两个 syncAll 并发会互相覆盖动态规则。这里排成一条队列。
  */
 let syncQueue = Promise.resolve();
-function scheduleSync() {
-  syncQueue = syncQueue.then(syncAll).catch((err) => {
-    console.warn('[Referer Control] 同步失败：', err);
-  });
+function scheduleSync(force = false) {
+  syncQueue = syncQueue
+    .then(() => syncAll(force))
+    .catch((err) => {
+      console.warn('[Referer Control] 同步失败：', err);
+    });
   return syncQueue;
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
   await createContextMenu();
-  await scheduleSync();
+  await scheduleSync(true); // 安装/升级后强制重建一次
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -285,7 +326,6 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   if (!('rules' in changes) && !('settings' in changes)) return;
   await scheduleSync();
 });
-
 chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   try {
     const tab = await chrome.tabs.get(tabId);

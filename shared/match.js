@@ -70,6 +70,7 @@ export function hostFromPattern(filter) {
   let s = String(filter || '').trim().replace(/^\|\|?/, '');
   s = s.replace(/^[a-z*][a-z0-9+.*-]*:\/\//i, ''); // 去掉 scheme:// 或 *://
   let host = s.split(/[/?#^]/)[0].replace(/^\*\.?/, '').replace(/\*.*$/, '');
+  host = host.replace(/:\d+$/, ''); // 去掉端口，页面里比对的是 hostname
   host = host.toLowerCase().trim();
   if (!host || host.includes('*')) return null;
   return host;

@@ -8,52 +8,13 @@
  */
 
 import { hostFromPattern, normalizePattern, urlFilterToRegExp } from '../shared/match.js';
+import { DEFAULT_SETTINGS, MODE_CLASS, MODE_LABEL, applyTheme as baseTheme, el, icon } from './ui-kit.js';
 
 /* ---------------------------------------------------------------- 小工具 */
 
 const $ = (sel) => document.querySelector(sel);
 
-/** 创建元素，属性里的 text 用 textContent 赋值，避免任何 HTML 注入 */
-function el(tag, props = {}, children = []) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (value === null || value === undefined) continue;
-    if (key === 'text') node.textContent = value;
-    else if (key === 'class') node.className = value;
-    else if (key === 'dataset') Object.assign(node.dataset, value);
-    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else node.setAttribute(key, value);
-  }
-  for (const child of children) if (child) node.append(child);
-  return node;
-}
-
-const ICONS = {
-  edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z',
-  trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5',
-  copy: 'M8 8h11v11H8zM5 16V5h11',
-  check: 'M20 6 9 17l-5-5',
-  info: 'M12 8h.01M11 12h1v5h1',
-  inbox: 'M3 12h5l2 3h4l2-3h5M5 5h14l2 7v7H3v-7z',
-};
-
-function icon(name, size = 16) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.8');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('width', size);
-  svg.setAttribute('height', size);
-  svg.innerHTML = `<path d="${ICONS[name]}"/>`;
-  return svg;
-}
-
 /* ---------------------------------------------------------------- 状态 */
-
-const DEFAULT_SETTINGS = { enabled: true, theme: 'system', rewriteDocumentReferrer: true };
 
 let state = { rules: [], settings: { ...DEFAULT_SETTINGS } };
 let query = { text: '', filter: 'all', sort: 'priority' };
@@ -75,8 +36,7 @@ const media = window.matchMedia('(prefers-color-scheme: dark)');
 
 function applyTheme() {
   const pref = state.settings.theme || 'system';
-  const dark = pref === 'dark' || (pref === 'system' && media.matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  baseTheme(pref);
   for (const btn of document.querySelectorAll('#theme-switch button')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.themeValue === pref));
   }
@@ -92,6 +52,23 @@ media.addEventListener('change', () => {
   if ((state.settings.theme || 'system') === 'system') applyTheme();
 });
 
+// 弹窗里改总开关、或在另一窗口改了规则时，跟着刷新；自己写入的值相同会被跳过
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'sync') return;
+  if (!('rules' in changes) && !('settings' in changes)) return;
+
+  const nextRules = 'rules' in changes ? changes.rules.newValue : state.rules;
+  const nextSettings = 'settings' in changes ? changes.settings.newValue : state.settings;
+  const unchanged =
+    JSON.stringify(nextRules || []) === JSON.stringify(state.rules) &&
+    JSON.stringify(nextSettings || {}) === JSON.stringify(state.settings);
+  if (unchanged) return;
+
+  state.rules = Array.isArray(nextRules) ? nextRules : [];
+  state.settings = { ...DEFAULT_SETTINGS, ...(nextSettings || {}) };
+  render();
+});
+
 /* ---------------------------------------------------------------- 提示 */
 
 function toast(message, kind = 'ok') {
@@ -105,9 +82,6 @@ function toast(message, kind = 'ok') {
 }
 
 /* ---------------------------------------------------------------- 渲染 */
-
-const MODE_LABEL = { set: '设置', remove: '移除', thirdParty: '仅第三方' };
-const MODE_CLASS = { set: 'tag-set', remove: 'tag-remove', thirdParty: 'tag-third' };
 
 function visibleRules() {
   const text = query.text.trim().toLowerCase();
@@ -145,11 +119,13 @@ function renderRule(rule) {
   const tag = el('span', { class: `tag ${MODE_CLASS[mode] || 'tag-set'}`, text: MODE_LABEL[mode] || mode });
 
   const valueText =
-    mode === 'remove'
-      ? '不发 Referer'
-      : rule.referer
-        ? rule.referer
-        : '（空值 → 按移除处理）';
+    !rule.referer
+      ? mode === 'thirdParty'
+        ? '（第三方请求不带 Referer）'
+        : '（空值 → 按移除处理）'
+      : mode === 'remove'
+        ? '不发 Referer'
+        : rule.referer;
 
   const meta = el('div', { class: 'rule-meta' }, [
     el('span', { class: 'referer-value', text: valueText, title: valueText }),
@@ -185,12 +161,14 @@ function renderRule(rule) {
         class: 'btn btn-icon btn-ghost',
         type: 'button',
         title: '编辑',
+        'aria-label': `编辑规则 ${rule.pattern}`,
         onclick: () => openEditor(rule.id),
       }, [icon('edit')]),
       el('button', {
         class: 'btn btn-icon btn-danger',
         type: 'button',
         title: '删除',
+        'aria-label': `删除规则 ${rule.pattern}`,
         onclick: () => removeRule(rule.id),
       }, [icon('trash')]),
     ]),
@@ -259,6 +237,13 @@ function openEditor(ruleId) {
 function syncRefererField() {
   const mode = $('#f-mode').value;
   $('#field-referer').style.display = mode === 'remove' ? 'none' : '';
+  const hint = $('#hint-referer');
+  if (hint) {
+    hint.textContent =
+      mode === 'thirdParty'
+        ? '留空表示「第三方请求不带 Referer」，填写则只改第三方请求的 Referer。'
+        : '建议填完整的 https 地址；留空等同于「移除」。';
+  }
 }
 
 async function saveEditor(event) {
@@ -317,17 +302,28 @@ async function saveEditor(event) {
 
 async function toggleRule(id, enabled) {
   const rules = state.rules.map((r) => (r.id === id ? { ...r, enabled, updatedAt: Date.now() } : r));
-  await persist({ rules });
-  render();
+  try {
+    await persist({ rules });
+    render();
+  } catch (err) {
+    console.error(err);
+    toast('保存失败：同步存储可能已满', 'error');
+    render(); // 把界面回滚到实际状态
+  }
 }
 
 async function removeRule(id) {
   const rule = state.rules.find((r) => r.id === id);
   if (!rule) return;
   if (!confirm(`删除规则「${rule.pattern}」？`)) return;
-  await persist({ rules: state.rules.filter((r) => r.id !== id) });
-  render();
-  toast('规则已删除');
+  try {
+    await persist({ rules: state.rules.filter((r) => r.id !== id) });
+    render();
+    toast('规则已删除');
+  } catch (err) {
+    console.error(err);
+    toast('删除失败：同步存储可能已满', 'error');
+  }
 }
 
 /* ---------------------------------------------------------------- 导入导出 */

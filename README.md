@@ -36,7 +36,7 @@
 | 导入 / 导出 | 规则以 JSON 保存与恢复，方便备份和迁移 |
 | 浅色 / 深色 / 跟随系统 | 三种外观，共用一套设计变量 |
 | 总开关 | 一键停用，立即撤销所有改写 |
-| 中英双语 | 跟随浏览器语言 |
+| 中英双语 | 扩展名称与简介跟随浏览器语言（界面文案目前为中文） |
 
 ## 安装
 
@@ -95,8 +95,9 @@
 两条通道互不依赖：
 
 - **网络层**：`declarativeNetRequest` 声明式改写，请求不经过扩展进程，性能开销接近零。
-- **页面层**：`document.referrer` 是 JS 属性，只能靠注入脚本改。**只有配置过规则的域名才会注入**，
-  并且先返回原生值，收到配置后才替换；2 秒内没收到配置就还原原生值。
+- **页面层**：`document.referrer` 是 JS 属性，只能靠注入脚本改。注入脚本**只注册到配过规则的域名**
+  （按 `*://域名/*` 与 `*://*.域名/*` 生成 matches），没配规则的站点不会加载任何扩展代码。
+  脚本先返回原生值，收到配置后才替换；2 秒内没收到配置就还原原生值。
 
 ## 权限说明
 
@@ -105,7 +106,7 @@
 | `storage` | 保存规则与设置（`storage.sync`，随 Chrome 账号同步） |
 | `declarativeNetRequestWithHostAccess` | 改写请求头，改写范围受 host 权限约束 |
 | `contextMenus` | 右键菜单入口 |
-| `scripting` | 按需注册 `document.referrer` 改写脚本，关掉开关后完全不注入 |
+| `scripting` | 按需注册 `document.referrer` 改写脚本，只注册到配过规则的域名；关掉开关后完全不注册 |
 | `host_permissions: <all_urls>` | 规则可以指向任意站点，扩展无法预知用户会配置哪些域名 |
 
 **没有申请**：`tabs`、`webRequest`、`cookies`、`history`、`downloads`、`management`、`activeTab`。
@@ -119,6 +120,9 @@
 - `document.referrer` 是 JS 层面的值，必须注入脚本才能改。极少数在脚本执行前就读取它的页面，可能先读到原值。
 - 页面脚本可以监听并伪造那条 `postMessage`，从而修改自己页面内的 `document.referrer`。
   这仅影响该页面自身，且改的是 JS 可见值而非请求头。
+- 页面内的 `document.referrer` 按域名生效：规则里带的路径（如 `||cdn.com/static/*`）只约束请求头，
+  不会收窄页面层的改写范围。
+- 改动规则后，已经打开的页面需要刷新才会用上新的 `document.referrer`（请求头规则立即生效）。
 - `storage.sync` 有容量上限（单条 8 KB、总计 100 KB），规则过多时保存会失败，设置页会提示。
 - 未上架 Chrome Web Store，需要开发者模式加载。
 
@@ -137,6 +141,7 @@ referer-control/
 ├── ui/
 │   ├── options.html/js      # 设置页
 │   ├── popup.html/js        # 工具栏弹窗
+│   ├── ui-kit.js            # 两个页面共用的 DOM 构造、图标、主题
 │   └── styles.css           # 浅色 / 深色设计令牌
 ├── icons/                   # 16 / 32 / 48 / 128
 └── _locales/                # zh_CN / en

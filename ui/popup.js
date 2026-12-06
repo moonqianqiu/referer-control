@@ -3,20 +3,9 @@
  */
 
 import { testUrl, hostOf } from '../shared/match.js';
+import { DEFAULT_SETTINGS, MODE_CLASS, MODE_LABEL, applyTheme, el } from './ui-kit.js';
 
 const $ = (sel) => document.querySelector(sel);
-
-const MODE_LABEL = { set: '设置', remove: '移除', thirdParty: '仅第三方' };
-const MODE_CLASS = { set: 'tag-set', remove: 'tag-remove', thirdParty: 'tag-third' };
-
-const DEFAULT_SETTINGS = { enabled: true, theme: 'system', rewriteDocumentReferrer: true };
-
-/** 跟随设置切换深浅色 */
-function applyTheme(settings) {
-  const pref = settings.theme || 'system';
-  const dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-}
 
 async function getActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -25,20 +14,10 @@ async function getActiveTab() {
 
 function renderRule(rule) {
   const mode = rule.mode || 'set';
-  const row = document.createElement('div');
-  row.className = 'popup-rule';
-
-  const pattern = document.createElement('span');
-  pattern.className = 'pattern';
-  pattern.textContent = rule.pattern;
-  pattern.title = rule.pattern;
-
-  const tag = document.createElement('span');
-  tag.className = `tag ${MODE_CLASS[mode] || 'tag-set'}`;
-  tag.textContent = MODE_LABEL[mode] || mode;
-
-  row.append(pattern, tag);
-  return row;
+  return el('div', { class: 'popup-rule' }, [
+    el('span', { class: 'pattern', text: rule.pattern, title: rule.pattern }),
+    el('span', { class: `tag ${MODE_CLASS[mode] || 'tag-set'}`, text: MODE_LABEL[mode] || mode }),
+  ]);
 }
 
 (async function init() {
@@ -46,8 +25,9 @@ function renderRule(rule) {
   const rules = Array.isArray(stored.rules) ? stored.rules : [];
   const settings = { ...DEFAULT_SETTINGS, ...(stored.settings || {}) };
 
-  applyTheme(settings);
+  applyTheme(settings.theme || 'system');
   $('#global-enabled').checked = Boolean(settings.enabled);
+  $('#version').textContent = `v${chrome.runtime.getManifest().version}`;
 
   const tab = await getActiveTab();
   const url = tab && tab.url ? tab.url : '';
@@ -72,6 +52,9 @@ function renderRule(rule) {
         : '本页没有命中任何规则，浏览器使用默认 Referer。';
     const box = $('#site-rules');
     for (const rule of matched.slice(0, 4)) box.append(renderRule(rule));
+    if (matched.length > 4) {
+      box.append(el('div', { class: 'popup-more', text: `还有 ${matched.length - 4} 条规则，见设置页` }));
+    }
   }
 
   // 总开关
