@@ -5,7 +5,7 @@
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-4a8cff)
 ![No build step](https://img.shields.io/badge/build-none-brightgreen)
 ![Permissions](https://img.shields.io/badge/permissions-4-6f9df0)
-![License](https://img.shields.io/badge/license-MIT-blue)
+![License](https://img.shields.io/badge/license-MPL--2.0-blue)
 
 3.0 是对 Referer Control 2.0.0 的一次重写：去掉框架打包产物，代码改为可以直接读完的原生实现，
 权限从 8 项减到 4 项，并修正了 2.0.0 中全站清空 `document.referrer` 的行为。
@@ -168,7 +168,7 @@ for f in background.js shared/match.js content/*.js ui/*.js; do node --check "$f
 
 ## License
 
-[MIT](LICENSE)
+[Mozilla Public License 2.0](LICENSE)
 
 ---
 
