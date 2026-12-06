@@ -7,8 +7,8 @@
 ![Permissions](https://img.shields.io/badge/permissions-4-6f9df0)
 ![License](https://img.shields.io/badge/license-MPL--2.0-blue)
 
-按域名控制请求携带的 `Referer`。规则命中时改写 HTTP 请求头，需要时同时接管页面内的
-`document.referrer`；没有配置规则的站点完全不受影响。
+规则命中时改写 HTTP 请求头，需要时同时接管页面内的 `document.referrer`；没有配置规则的站点完全不受影响。
+代码可以直接读完，没有打包产物，也没有第三方运行时依赖。
 
 ## 界面
 
