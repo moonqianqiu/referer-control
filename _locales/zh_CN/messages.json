@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Referer Control",
+    "description": "扩展名称"
+  },
+  "extDesc": {
+    "message": "按域名精确控制请求携带的 Referer，支持设置、移除和仅第三方三种模式。",
+    "description": "扩展简介"
+  }
+}

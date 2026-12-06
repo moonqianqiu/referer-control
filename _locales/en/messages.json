@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Referer Control",
+    "description": "Extension name"
+  },
+  "extDesc": {
+    "message": "Control the HTTP Referer per domain: set, remove, or apply to third-party requests only.",
+    "description": "Extension description"
+  }
+}

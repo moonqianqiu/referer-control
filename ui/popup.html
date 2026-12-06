@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Referer Control</title>
+    <script>
+      // 与设置页共用主题缓存，避免打开弹窗时闪一下白底
+      try {
+        const saved = localStorage.getItem('rc-theme') || 'system';
+        const dark =
+          saved === 'dark' ||
+          (saved === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="popup">
+    <div class="popup-shell">
+      <header class="popup-head">
+        <div class="popup-title">
+          <div class="brand-mark" style="width: 32px; height: 32px; border-radius: 9px" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 17H7A5 5 0 0 1 7 7h2" />
+              <path d="M15 7h2a5 5 0 0 1 0 10h-2" />
+              <path d="M8 12h8" />
+            </svg>
+          </div>
+          <div>
+            <h1>Referer Control</h1>
+            <div class="version">v3.0</div>
+          </div>
+        </div>
+        <label class="switch" title="总开关">
+          <input type="checkbox" id="global-enabled" />
+          <span class="track"></span>
+        </label>
+      </header>
+
+      <section class="card site-card">
+        <div class="site-host">
+          <span id="site-host">当前页面</span>
+          <span class="tag" id="site-count">0 条规则</span>
+        </div>
+        <div class="site-desc" id="site-desc">正在读取当前站点…</div>
+        <div class="popup-rules" id="site-rules"></div>
+      </section>
+
+      <div class="popup-actions">
+        <button type="button" class="btn" id="btn-add">为本站添加</button>
+        <button type="button" class="btn btn-primary" id="btn-settings">打开设置</button>
+      </div>
+
+      <div class="popup-foot">只为匹配规则的站点改写 Referer</div>
+    </div>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
